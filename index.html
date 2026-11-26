@@ -1,0 +1,1302 @@
+<!DOCTYPE html>
+<!--
+  Gaussian16 → XYZ Converter & Viewer
+  Version 1.0.0 (2026-11-26)
+  Copyright (c) 2026 Ken-ichi Yamashita — MIT License (see LICENSE)
+  Changelog:
+    1.0.0 (2026-11-26)  初版公開 / Initial public release
+-->
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="version" content="1.0.0">
+<meta name="description" content="Gaussian 16 のインプット/アウトプットファイルから座標を抽出してXYZ形式に変換し、3D表示・編集できるブラウザツール。ファイルは外部に送信されません。">
+<title>Gaussian16 → XYZ 変換・表示ツール</title>
+<!-- 3Dmol.js (BSD-3-Clause)。バージョンを固定し、改ざん検知(SRI)を付けて読み込む -->
+<script src="https://cdn.jsdelivr.net/npm/3dmol@2.5.5/build/3Dmol-min.js"
+        integrity="sha384-OsczYbldvrHgslr9fFp/i4GiLSeuw9l+QIlv99ITw8soOwXcoGeflFMLg+CU/X1d"
+        crossorigin="anonymous"></script>
+<style>
+  :root {
+    --indigo-50: #eef2ff; --indigo-100: #e0e7ff; --indigo-500: #6366f1;
+    --indigo-600: #4f46e5; --indigo-700: #4338ca;
+    --gray-300: #d1d5db; --gray-400: #9ca3af; --gray-500: #6b7280;
+    --gray-600: #4b5563; --gray-700: #374151; --gray-800: #1f2937;
+    --green-50: #f0fdf4; --green-200: #bbf7d0; --green-600: #16a34a; --green-700: #15803d; --green-800: #166534;
+    --red-50: #fef2f2; --red-200: #fecaca; --red-700: #b91c1c;
+    --amber-50: #fffbeb; --amber-200: #fde68a; --amber-500: #f59e0b; --amber-800: #92400e;
+    --blue-50: #eff6ff; --blue-200: #bfdbfe; --blue-700: #1d4ed8; --blue-800: #1e40af;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;
+    color: var(--gray-800);
+    background: linear-gradient(135deg, var(--blue-50), var(--indigo-100));
+    min-height: 100vh;
+    line-height: 1.5;
+  }
+  .wrap { max-width: 1024px; margin: 0 auto; padding: 32px 16px; }
+  .card { background: #fff; border-radius: 10px; box-shadow: 0 10px 30px rgba(30, 41, 59, .12); padding: 32px; }
+  h1 { font-size: 1.75rem; margin: 0 0 4px; }
+  .topbar { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
+  .lang-btn { flex: none; margin-top: 4px; }
+  .lead { color: var(--gray-600); margin: 0 0 24px; }
+  .stack > * + * { margin-top: 20px; }
+
+  /* ドロップゾーン */
+  .dropzone {
+    display: block; border: 2px dashed var(--gray-300); border-radius: 10px;
+    padding: 28px 16px; text-align: center; cursor: pointer;
+    transition: border-color .15s, background .15s;
+  }
+  .dropzone:hover, .dropzone.dragover { border-color: var(--indigo-500); background: var(--indigo-50); }
+  .dropzone input { display: none; }
+  .dropzone .main { font-weight: 600; color: var(--indigo-700); }
+  .dropzone .sub { font-size: .8rem; color: var(--gray-500); margin-top: 6px; }
+  .options { display: flex; justify-content: center; }
+  .privacy { font-size: .75rem; color: var(--gray-500); margin-top: 8px; text-align: center; }
+
+  .msg { border-radius: 8px; padding: 10px 14px; font-size: .9rem; }
+  .msg.error { background: var(--red-50); border: 1px solid var(--red-200); color: var(--red-700); }
+  .msg.warn  { background: var(--amber-50); border: 1px solid var(--amber-200); color: var(--amber-800); }
+  .msg ul { margin: 0; padding-left: 1.2em; }
+  .hidden { display: none !important; }
+
+  .result { background: var(--green-50); border: 1px solid var(--green-200); border-radius: 10px; padding: 16px; }
+  .result-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; justify-content: space-between; margin-bottom: 14px; }
+  .result-head h2 { font-size: 1.1rem; margin: 0; color: var(--green-800); }
+  .meta { font-size: .85rem; color: var(--green-700); margin: 4px 0 0; padding: 0; list-style: none; }
+  .meta li { word-break: break-all; }
+  .meta b { font-weight: 600; }
+
+  .btn {
+    border: 0; border-radius: 8px; padding: 8px 14px; font-weight: 600; font-size: .875rem;
+    cursor: pointer; color: #fff; transition: background .15s, box-shadow .15s; font-family: inherit;
+  }
+  .btn-sm { padding: 4px 10px; font-size: .75rem; border-radius: 6px; }
+  .btn-green { background: var(--green-600); } .btn-green:hover { background: var(--green-700); }
+  .btn-indigo { background: var(--indigo-600); } .btn-indigo:hover { background: var(--indigo-700); }
+  .btn-gray { background: var(--gray-500); } .btn-gray:hover { background: var(--gray-600); }
+  .btn-outline { background: #fff; color: var(--gray-700); border: 1px solid var(--gray-300); }
+  .btn-outline:hover { background: #f9fafb; }
+  .btn.attention { box-shadow: 0 0 0 3px rgba(245, 158, 11, .55); }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .export { display: flex; flex-direction: column; gap: 6px; max-width: 100%; }
+  /* 注意書きはボタン列と同じ幅に合わせる（注意書き自身は幅を押し広げない） */
+  .export-note { width: 0; min-width: 100%; margin: 0; font-size: .72rem; line-height: 1.45; color: var(--amber-800);
+                 background: var(--amber-50); border: 1px solid var(--amber-200); border-radius: 6px; padding: 5px 8px; }
+  .export-note code { white-space: nowrap; font-family: ui-monospace, Consolas, Menlo, monospace; }
+  .grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
+  @media (min-width: 768px) { .grid { grid-template-columns: 1fr 1fr; } }
+  .panel { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 14px; min-width: 0; }
+  .panel-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .panel-head h3 { font-size: .875rem; margin: 0; color: var(--gray-700); }
+  .hint { font-size: .75rem; color: var(--gray-500); margin: 8px 0 0; }
+  .check { display: inline-flex; align-items: center; gap: 6px; font-size: .75rem; color: var(--gray-600); cursor: pointer; }
+
+  .label-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: .75rem; color: var(--gray-600); margin-bottom: 8px; }
+  .label-opts label { display: inline-flex; align-items: center; gap: 6px; }
+  .label-opts.disabled { opacity: .45; }
+  .label-opts input[type=range] { width: 90px; accent-color: var(--indigo-600); }
+  .label-opts input[type=color] { width: 28px; height: 22px; padding: 0; border: 1px solid var(--gray-300); border-radius: 4px; background: #fff; cursor: pointer; }
+  .label-opts output { display: inline-block; min-width: 2.2em; font-variant-numeric: tabular-nums; }
+  #viewer-3d { position: relative; width: 100%; height: 384px; border: 1px solid var(--gray-300); border-radius: 6px; overflow: hidden; }
+  .viewer-fallback { display: flex; align-items: center; justify-content: center; height: 100%; padding: 16px; text-align: center; font-size: .85rem; color: var(--gray-500); }
+
+  #xyz-editor {
+    width: 100%; height: 384px; resize: vertical; border: 1px solid var(--gray-300); border-radius: 6px;
+    padding: 8px; font-family: ui-monospace, Consolas, "SFMono-Regular", Menlo, monospace;
+    font-size: 12px; line-height: 1.5; color: var(--gray-800); white-space: pre; overflow: auto;
+  }
+  #xyz-editor:focus { outline: none; box-shadow: 0 0 0 2px var(--indigo-500); }
+  #xyz-editor::selection { background: #bfdbfe; }
+  .badge { display: inline-block; font-size: .7rem; font-weight: 600; color: var(--amber-800); background: var(--amber-50); border: 1px solid var(--amber-200); border-radius: 999px; padding: 1px 8px; }
+  #editor-msg { margin-top: 8px; }
+
+  .howto { background: var(--blue-50); border: 1px solid var(--blue-200); border-radius: 10px; padding: 16px; }
+  .howto h2 { font-size: .9rem; color: var(--blue-800); margin: 0 0 8px; }
+  .howto ul { margin: 0; padding-left: 1.2em; font-size: .85rem; color: var(--blue-700); }
+  .howto li + li { margin-top: 3px; }
+
+  footer { font-size: .75rem; color: var(--gray-500); margin-top: 24px; }
+  footer p { margin: 4px 0; }
+  footer a { color: var(--indigo-600); }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+    background: var(--gray-800); color: #fff; font-size: .85rem; padding: 8px 16px; border-radius: 999px;
+    opacity: 0; pointer-events: none; transition: opacity .2s;
+  }
+  .toast.show { opacity: .92; }
+  @media (max-width: 480px) { .card { padding: 20px 16px; } h1 { font-size: 1.4rem; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <main class="card">
+    <div class="topbar">
+      <h1 data-i18n="app.title">Gaussian16 → XYZ 変換・表示ツール</h1>
+      <button class="btn btn-sm btn-outline lang-btn" id="btn-lang" type="button" lang="en">English</button>
+    </div>
+    <p class="lead" data-i18n="app.lead"></p>
+
+    <div class="stack">
+      <label class="dropzone" id="dropzone">
+        <input type="file" id="file-input" accept=".gjf,.com,.out,.log,.xyz,.txt">
+        <div class="main" data-i18n="drop.main"></div>
+        <div class="sub" data-i18n="drop.sub"></div>
+      </label>
+      <div class="options">
+        <label class="check" style="font-size:.85rem;color:var(--gray-700)">
+          <input type="checkbox" id="chk-ghost"> <span data-i18n="ghost.label"></span>
+          <span style="color:var(--gray-500)" data-i18n="ghost.note"></span>
+        </label>
+      </div>
+      <p class="privacy" data-i18n="privacy"></p>
+
+      <div id="error" class="msg error hidden" role="alert"></div>
+      <div id="warnings" class="msg warn hidden" role="status"></div>
+
+      <section id="result" class="result hidden" aria-live="polite">
+        <div class="result-head">
+          <div>
+            <h2 id="result-title"></h2>
+            <ul class="meta" id="result-meta"></ul>
+          </div>
+          <div class="export">
+          <div class="btn-row">
+            <button class="btn btn-outline" id="btn-copy" type="button" data-i18n="btn.copy"></button>
+            <button class="btn btn-green" id="btn-download" type="button" data-i18n="btn.xyz"></button>
+            <button class="btn btn-indigo" id="btn-gjf" type="button" data-i18n="btn.gjf" data-i18n-title="btn.gjf.title"></button>
+          </div>
+          <p class="export-note" data-i18n-html="export.note"></p>
+          </div>
+        </div>
+
+        <div class="grid">
+          <div class="panel">
+            <div class="panel-head">
+              <h3 data-i18n="viewer.heading"></h3>
+              <div class="btn-row" style="align-items:center">
+                <label class="check"><input type="checkbox" id="chk-labels" checked> <span data-i18n="viewer.labels"></span></label>
+                <button class="btn btn-sm btn-outline" id="btn-resetview" type="button" data-i18n="viewer.resetview" data-i18n-title="viewer.resetview.title"></button>
+                <button class="btn btn-sm btn-outline" id="btn-png" type="button" data-i18n="viewer.png" data-i18n-title="viewer.png.title"></button>
+              </div>
+            </div>
+            <div class="label-opts" id="label-opts">
+              <label><span data-i18n="label.size"></span>
+                <input type="range" id="label-size" min="6" max="24" step="1" value="10">
+                <output id="label-size-val">10</output>
+              </label>
+              <label><span data-i18n="label.color"></span> <input type="color" id="label-color" value="#000000"></label>
+              <button class="btn btn-sm btn-outline" id="btn-label-default" type="button" data-i18n="label.default"></button>
+            </div>
+            <div id="viewer-3d"></div>
+            <p class="hint" data-i18n="viewer.hint"></p>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h3><span data-i18n="editor.heading"></span> <span id="dirty-badge" class="badge hidden" data-i18n="editor.dirty"></span></h3>
+              <div class="btn-row">
+                <button class="btn btn-sm btn-gray" id="btn-reset" type="button" data-i18n="editor.reset" data-i18n-title="editor.reset.title"></button>
+                <button class="btn btn-sm btn-indigo" id="btn-apply" type="button" data-i18n="editor.apply" data-i18n-title="editor.apply.title"></button>
+              </div>
+            </div>
+            <textarea id="xyz-editor" spellcheck="false" autocomplete="off" autocapitalize="off" data-i18n-aria="editor.aria"></textarea>
+            <div id="editor-msg" class="msg error hidden" role="alert"></div>
+            <p class="hint" data-i18n="editor.hint"></p>
+          </div>
+        </div>
+      </section>
+
+      <section class="howto">
+        <h2 data-i18n="howto.heading"></h2>
+        <ul>
+          <li data-i18n-html="howto.input"></li>
+          <li data-i18n-html="howto.output"></li>
+          <li data-i18n-html="howto.xyz"></li>
+          <li data-i18n-html="howto.comment"></li>
+          <li data-i18n-html="howto.gjf"></li>
+          <li data-i18n-html="howto.labels"></li>
+          <li data-i18n-html="howto.edit"></li>
+          <li data-i18n-html="howto.ghost"></li>
+        </ul>
+      </section>
+    </div>
+
+    <footer>
+      <p data-i18n-html="footer.3dmol"></p>
+      <p data-i18n="footer.trademark"></p>
+      <p><span data-i18n="footer.license"></span> · <span id="app-version"></span></p>
+    </footer>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+
+// ==== PARSERS START ====
+// ここから下はDOMに依存しない純粋な関数（解析・整形）と、表示文言の辞書
+
+const APP_VERSION = '1.0.0';
+const APP_DATE = '2026-11-26';
+const APP_BUILD = 'web';   // build_standalone.py がオフライン版では 'standalone' に置き換える
+
+// ---- 表示文言（日本語 / English）。{name} は差し込み値 ----
+const I18N = {
+  ja: {
+    'app.title': 'Gaussian16 → XYZ 変換・表示ツール',
+    'app.lead': 'Gaussian16のファイルからXYZファイルを生成、またはXYZファイルを3D表示・編集します',
+    'lang.switch': 'English',
+    'drop.main': 'ここにファイルをドロップ、またはクリックして選択',
+    'drop.sub': '対応形式: .gjf, .com（インプット） / .out, .log（アウトプット） / .xyz（表示・編集）',
+    'ghost.label': 'ゴースト原子（Bq）を出力に含める',
+    'ghost.note': '（NICS計算のプローブ点など。Gaussianファイルに適用）',
+    'privacy': 'ファイルはお使いのブラウザ内だけで処理され、どこにも送信・保存されません。',
+    'btn.copy': 'コピー',
+    'btn.xyz': 'XYZをダウンロード',
+    'btn.gjf': 'GJFをダウンロード（GaussView用）',
+    'btn.gjf.title': 'GaussViewで開ける.gjfファイルとして保存（計算条件は仮の値）',
+    'export.note': '※ GJFはGaussViewで構造を開くためのものです。ルート行（<code>#p b3lyp/6-31g(d)</code>）・電荷・多重度は仮の値なので、計算前に必ず設定し直してください。',
+    'viewer.heading': '3D分子構造:',
+    'viewer.labels': '原子ラベル',
+    'viewer.resetview': '視点リセット',
+    'viewer.resetview.title': '分子全体が見えるように視点を戻す',
+    'viewer.png': 'PNG保存',
+    'viewer.png.title': '現在の表示をPNG画像で保存',
+    'viewer.hint': 'ドラッグで回転、スクロールでズーム ｜ 原子をクリックすると右の該当行をハイライト',
+    'viewer.fallback': '3D表示用ライブラリ（3Dmol.js）を読み込めませんでした。<br>ネットワーク接続を確認してください。XYZへの変換とダウンロードは利用できます。',
+    'label.size': 'ラベルの大きさ',
+    'label.color': 'ラベルの色',
+    'label.default': '標準に戻す',
+    'editor.heading': 'XYZファイルプレビュー:',
+    'editor.dirty': '未反映の変更あり',
+    'editor.reset': '元に戻す',
+    'editor.reset.title': '読み込んだ直後の内容に戻す',
+    'editor.apply': '自動更新して反映',
+    'editor.apply.title': '原子数を自動計算して3Dに反映',
+    'editor.aria': 'XYZファイルの内容',
+    'editor.hint': '直接編集可能 ｜ 原子数（1行目）は自動計算 ｜ 座標行にカーソルを置くと3D上で該当原子を強調',
+    'howto.heading': '📝 使い方',
+    'howto.input': '<strong>インプットファイル (.gjf, .com):</strong> 分子指定（デカルト座標）から抽出します。Link1で連結されている場合は、座標を含む最後のジョブを使います。凍結コード・Fragment指定・ONIOMの層指定にも対応しています（Z-matrix形式は非対応）。',
+    'howto.output': '<strong>アウトプットファイル (.out, .log):</strong> 最後のジョブの最後の構造（構造最適化なら最終構造）を抽出します。最適化が収束していない、エラー終了しているなどの場合は警告を表示します。',
+    'howto.xyz': '<strong>XYZファイル (.xyz):</strong> そのまま読み込んで3D表示します。複数フレームを含む場合は最後のフレームを表示します。',
+    'howto.comment': '<strong>コメント行:</strong> Gaussianのタイトル行をXYZファイルの2行目に記載します。',
+    'howto.gjf': '<strong>GJFをダウンロード:</strong> 表示中の構造をGaussianインプット形式で保存します（GaussView 5 など .xyz を開けない環境で構造を開く用）。ルート行は仮の <code>#p b3lyp/6-31g(d)</code>、タイトルはコメント行、電荷は 0、多重度は電子数から 1 または 2 を自動設定します。計算前に必ず確認・修正してください。',
+    'howto.labels': '<strong>原子ラベル:</strong> 各原子の通し番号（1から開始、XYZファイルの並び順）を表示します。大きさと色は変更でき、設定はブラウザに記憶されます（PNG保存にも反映）。',
+    'howto.edit': '<strong>編集:</strong> プレビューで座標を直接編集し、「自動更新して反映」で原子数を再計算して3Dに反映します。「元に戻す」で読み込み直後の状態に戻ります。ダウンロード時も原子数は自動で更新されます。',
+    'howto.ghost': '<strong>ゴースト原子（Bq）:</strong> 「ゴースト原子（Bq）を出力に含める」をONにすると、元素記号 Bq として出力し、3D上ではピンクの小さな点（結合なし）で表示します（C-Bq のような指定も Bq として出力）。この設定はブラウザに記憶されます。Z-matrix用のダミー原子（X）は常に除外します。',
+    'footer.3dmol': '分子の3D表示には <a href="https://3dmol.csb.pitt.edu/" target="_blank" rel="noopener">3Dmol.js</a>（BSD 3-Clause License）を使用しています。 Rego, N.; Koes, D. <i>Bioinformatics</i> <b>2015</b>, <i>31</i>, 1322–1324.',
+    'footer.trademark': 'Gaussian は Gaussian, Inc. の登録商標です。本ツールは Gaussian, Inc. とは関係ありません。',
+    'footer.version': 'バージョン {v}（{d}）',
+    'footer.standalone': ' · オフライン版（3Dmol.js 同梱）',
+    'footer.license': '© 2026 Ken-ichi Yamashita · MIT License',
+
+    'result.converted': '変換成功！',
+    'result.loaded': '読み込み成功！',
+    'meta.file': 'ファイル',
+    'meta.source': '抽出元',
+    'meta.atoms': '原子数',
+    'meta.atomsValue': '{n} 個',
+    'meta.formula': '組成式',
+    'meta.comment': 'コメント行',
+    'meta.none': '（なし）',
+    'source.input': 'インプット',
+    'source.inputLink': 'インプット（Link1で連結された {n} ジョブ中、座標を含む最後のジョブ = {k} 番目）',
+    'source.output': 'アウトプット（{job}、最後の {orient}）',
+    'source.singleJob': '単一ジョブ',
+    'source.linkJob': 'Link1で連結された {n} ジョブ中 {k} 番目',
+    'source.xyz': 'XYZ',
+    'source.xyzFrames': 'XYZ（{n} フレーム中の最後のフレーム）',
+
+    'warn.ghostIncluded': 'ゴースト原子 {n} 個を元素記号 Bq として含めています。Bq を解釈できないソフトもあるので注意してください。',
+    'warn.ghostExcluded': 'ゴースト原子（Bq）{n} 個は出力に含めていません。含めるには「ゴースト原子（Bq）を出力に含める」をONにしてください。',
+    'warn.dummyExcluded': 'ダミー原子（X）{n} 個は出力に含めていません。',
+    'warn.errorTermination': 'このジョブはエラー終了しています。抽出したのは計算が止まった時点の構造です。',
+    'warn.noNormalTermination': '正常終了の記録がありません（計算中、または途中で停止した可能性があります）。抽出したのはファイル内で最後の構造です。',
+    'warn.notConverged': '構造最適化が収束していません。最後に計算された（最適化途中の）構造を抽出しました。',
+    'warn.jobFallback': '最後のジョブ（{n} 番目）に座標がないため、{k} 番目のジョブの構造を使用しました。',
+    'warn.xyzIgnoredFrom': '{line} 行目以降は XYZ 形式として解釈できないため無視しました。',
+    'warn.xyzTruncated': '最後のフレームが途中で途切れているため無視しました。',
+    'warn.xyzIgnoredLine': '{line} 行目以降は解釈できないため無視しました。',
+    'warn.xyzMultiFrame': 'このファイルには {n} 個の構造（フレーム）が含まれています。最後のフレームのみを表示しています。',
+
+    'err.glued': '座標の数値の間に空白がない行があります: 「{line}」。このままではGaussianやGaussViewでも読めません。元のXYZファイルなどから作り直してください。',
+    'err.zmatrix': 'Z-matrix形式（または変数を使った座標指定）のインプットには対応していません。計算後のアウトプットファイル（.out / .log）を読み込むか、デカルト座標で保存し直してください。',
+    'err.invalidLine': '座標として解釈できない行があります: 「{line}」',
+    'err.noCoordinates': '座標データが見つかりませんでした。ファイル形式を確認してください。',
+    'err.noOrientation': '座標データ（orientation）が見つかりませんでした。Gaussianのアウトプットファイルか確認してください。',
+    'err.unreadableCoordinates': '座標データを読み取れませんでした。',
+    'err.xyzHead': 'XYZファイルの1行目は原子数（正の整数）である必要があります。',
+    'err.xyzShort': '原子数が {n} 個と書かれていますが、座標行が足りません。',
+    'err.xyzBadLine': '{line} 行目を座標として解釈できません: 「{text}」',
+    'err.unknownKind': 'ファイルの種類を判別できませんでした。.gjf, .com, .out, .log, .xyz のファイルを使用してください。',
+    'err.readFailed': 'ファイルを読み込めませんでした。',
+
+    'val.min3': '最低3行必要です（原子数、コメント、座標）。',
+    'val.head': '1行目は原子数（整数）にしてください（空欄でも自動で計算されます）。',
+    'val.need4': '{line}行目: 元素記号と x, y, z 座標が必要です。',
+    'val.badElement': '{line}行目: 元素記号「{el}」を認識できません。',
+    'val.notNumber': '{line}行目: 座標が数値ではありません。',
+    'val.none': '座標データが見つかりません。',
+
+    'toast.reverted': '読み込み直後の内容に戻しました',
+    'toast.copied': 'XYZの内容をコピーしました',
+    'confirm.reload': 'ファイルを読み込み直すため、編集内容は破棄されます。よろしいですか？',
+  },
+  en: {
+    'app.title': 'Gaussian16 → XYZ Converter & Viewer',
+    'app.lead': 'Convert Gaussian 16 input/output files to XYZ, or view and edit XYZ files in 3D',
+    'lang.switch': '日本語',
+    'drop.main': 'Drop a file here, or click to choose',
+    'drop.sub': 'Supported: .gjf, .com (input) / .out, .log (output) / .xyz (view & edit)',
+    'ghost.label': 'Include ghost atoms (Bq) in output',
+    'ghost.note': '(e.g., NICS probe points; applies to Gaussian files)',
+    'privacy': 'Files are processed entirely in your browser and are never uploaded or stored.',
+    'btn.copy': 'Copy',
+    'btn.xyz': 'Download XYZ',
+    'btn.gjf': 'Download GJF (for GaussView)',
+    'btn.gjf.title': 'Save as a .gjf file that GaussView can open (calculation settings are placeholders)',
+    'export.note': 'Note: the GJF file is only for opening the structure in GaussView. The route line (<code>#p b3lyp/6-31g(d)</code>), charge and multiplicity are placeholders—set them properly before running a calculation.',
+    'viewer.heading': '3D structure:',
+    'viewer.labels': 'Atom labels',
+    'viewer.resetview': 'Reset view',
+    'viewer.resetview.title': 'Zoom to fit the whole molecule',
+    'viewer.png': 'Save PNG',
+    'viewer.png.title': 'Save the current view as a PNG image',
+    'viewer.hint': 'Drag to rotate, scroll to zoom | Click an atom to highlight its line on the right',
+    'viewer.fallback': 'Could not load the 3D library (3Dmol.js).<br>Please check your network connection. Conversion and download still work.',
+    'label.size': 'Label size',
+    'label.color': 'Label color',
+    'label.default': 'Reset to default',
+    'editor.heading': 'XYZ preview:',
+    'editor.dirty': 'Unapplied changes',
+    'editor.reset': 'Revert',
+    'editor.reset.title': 'Restore the content as first loaded',
+    'editor.apply': 'Update & apply',
+    'editor.apply.title': 'Recount atoms and update the 3D view',
+    'editor.aria': 'XYZ file content',
+    'editor.hint': 'Editable | Atom count (line 1) is updated automatically | Put the cursor on a coordinate line to highlight that atom in 3D',
+    'howto.heading': '📝 How to use',
+    'howto.input': '<strong>Input files (.gjf, .com):</strong> Coordinates are taken from the molecule specification (Cartesian). For Link1 jobs, the last job containing coordinates is used. Freeze codes, Fragment specifiers and ONIOM layers are supported (Z-matrix input is not).',
+    'howto.output': '<strong>Output files (.out, .log):</strong> The last structure of the last job is extracted (the final geometry for optimizations). A warning is shown if the optimization did not converge or the job ended with an error.',
+    'howto.xyz': '<strong>XYZ files (.xyz):</strong> Loaded as is and shown in 3D. For multi-frame files, the last frame is shown.',
+    'howto.comment': '<strong>Comment line:</strong> The Gaussian title line is written to line 2 of the XYZ file.',
+    'howto.gjf': '<strong>Download GJF:</strong> Saves the current structure as a Gaussian input file, so it can be opened in software that cannot read .xyz (e.g., GaussView 5). The route line is a placeholder <code>#p b3lyp/6-31g(d)</code>, the title is the comment line, the charge is 0, and the multiplicity (1 or 2) is set from the electron count. Always check and edit it before running a calculation.',
+    'howto.labels': '<strong>Atom labels:</strong> Shows each atom\'s serial number (starting at 1, in XYZ order). Size and color can be changed; settings are remembered by your browser and are included in saved PNGs.',
+    'howto.edit': '<strong>Editing:</strong> Edit coordinates directly in the preview, then press “Update & apply” to recount atoms and refresh the 3D view. “Revert” restores the content as first loaded. The atom count is also updated automatically when downloading.',
+    'howto.ghost': '<strong>Ghost atoms (Bq):</strong> When “Include ghost atoms (Bq) in output” is on, they are written with the symbol Bq and shown in 3D as small pink points without bonds (specifications such as C-Bq are also written as Bq). This setting is remembered by your browser. Dummy atoms (X) used in Z-matrices are always excluded.',
+    'footer.3dmol': '3D rendering uses <a href="https://3dmol.csb.pitt.edu/" target="_blank" rel="noopener">3Dmol.js</a> (BSD 3-Clause License). Rego, N.; Koes, D. <i>Bioinformatics</i> <b>2015</b>, <i>31</i>, 1322–1324.',
+    'footer.trademark': 'Gaussian is a registered trademark of Gaussian, Inc. This tool is not affiliated with Gaussian, Inc.',
+    'footer.version': 'Version {v} ({d})',
+    'footer.standalone': ' · Offline build (3Dmol.js bundled)',
+    'footer.license': '© 2026 Ken-ichi Yamashita · MIT License',
+
+    'result.converted': 'Converted!',
+    'result.loaded': 'Loaded!',
+    'meta.file': 'File',
+    'meta.source': 'Source',
+    'meta.atoms': 'Atoms',
+    'meta.atomsValue': '{n}',
+    'meta.formula': 'Formula',
+    'meta.comment': 'Comment line',
+    'meta.none': '(none)',
+    'source.input': 'Input file',
+    'source.inputLink': 'Input file (job {k} of {n} Link1 jobs — the last one with coordinates)',
+    'source.output': 'Output file ({job}, last {orient})',
+    'source.singleJob': 'single job',
+    'source.linkJob': 'job {k} of {n} Link1 jobs',
+    'source.xyz': 'XYZ',
+    'source.xyzFrames': 'XYZ (last of {n} frames)',
+
+    'warn.ghostIncluded': '{n} ghost atom(s) are included with the symbol Bq. Note that some software cannot read Bq.',
+    'warn.ghostExcluded': '{n} ghost atom(s) (Bq) are not included. Turn on “Include ghost atoms (Bq) in output” to include them.',
+    'warn.dummyExcluded': '{n} dummy atom(s) (X) are not included.',
+    'warn.errorTermination': 'This job ended with an error termination. The extracted structure is where the calculation stopped.',
+    'warn.noNormalTermination': 'No normal termination was found (the job may still be running or may have stopped). The last structure in the file was extracted.',
+    'warn.notConverged': 'The geometry optimization has not converged. The last computed (intermediate) structure was extracted.',
+    'warn.jobFallback': 'The last job (job {n}) has no coordinates, so the structure from job {k} was used.',
+    'warn.xyzIgnoredFrom': 'Lines from {line} onward could not be read as XYZ and were ignored.',
+    'warn.xyzTruncated': 'The last frame is incomplete and was ignored.',
+    'warn.xyzIgnoredLine': 'Lines from {line} onward could not be read and were ignored.',
+    'warn.xyzMultiFrame': 'This file contains {n} structures (frames). Only the last frame is shown.',
+
+    'err.glued': 'Some coordinates have no space between numbers: “{line}”. Gaussian and GaussView cannot read this either. Please regenerate the file, e.g. from the original XYZ.',
+    'err.zmatrix': 'Z-matrix input (or coordinates given by variables) is not supported. Load the output file (.out / .log) instead, or save the input with Cartesian coordinates.',
+    'err.invalidLine': 'A line could not be read as coordinates: “{line}”',
+    'err.noCoordinates': 'No coordinates were found. Please check the file format.',
+    'err.noOrientation': 'No coordinates (orientation) were found. Please check that this is a Gaussian output file.',
+    'err.unreadableCoordinates': 'Could not read the coordinates.',
+    'err.xyzHead': 'Line 1 of an XYZ file must be the number of atoms (a positive integer).',
+    'err.xyzShort': 'The file says there are {n} atoms, but there are not enough coordinate lines.',
+    'err.xyzBadLine': 'Line {line} could not be read as coordinates: “{text}”',
+    'err.unknownKind': 'Could not determine the file type. Please use .gjf, .com, .out, .log or .xyz files.',
+    'err.readFailed': 'Could not read the file.',
+
+    'val.min3': 'At least 3 lines are needed (atom count, comment, coordinates).',
+    'val.head': 'Line 1 must be the number of atoms (an integer). It may also be left empty—it is calculated automatically.',
+    'val.need4': 'Line {line}: an element symbol and x, y, z coordinates are required.',
+    'val.badElement': 'Line {line}: unknown element symbol “{el}”.',
+    'val.notNumber': 'Line {line}: coordinates must be numbers.',
+    'val.none': 'No coordinate data found.',
+
+    'toast.reverted': 'Restored the content as first loaded',
+    'toast.copied': 'XYZ content copied',
+    'confirm.reload': 'The file will be reloaded and your edits will be discarded. Continue?',
+  },
+};
+let LANG = 'ja';
+
+// 翻訳対象のメッセージは { key, params } で持ち、表示時に現在の言語で文字列にする
+function msg(key, params) { return { key, params: params || {} }; }
+function i18nError(key, params) { const e = new Error(key); e.i18n = msg(key, params); return e; }
+function t(keyOrMsg, params) {
+  if (keyOrMsg && typeof keyOrMsg === 'object') return t(keyOrMsg.key, keyOrMsg.params);
+  const s = (I18N[LANG] && I18N[LANG][keyOrMsg]) ?? I18N.ja[keyOrMsg] ?? String(keyOrMsg);
+  return s.replace(/\{(\w+)\}/g, (_, k) => {
+    const v = params ? params[k] : undefined;
+    return v && typeof v === 'object' ? t(v) : (v ?? '');
+  });
+}
+
+const ELEMENTS = ['X',
+  'H','He','Li','Be','B','C','N','O','F','Ne','Na','Mg','Al','Si','P','S','Cl','Ar','K','Ca',
+  'Sc','Ti','V','Cr','Mn','Fe','Co','Ni','Cu','Zn','Ga','Ge','As','Se','Br','Kr','Rb','Sr','Y','Zr',
+  'Nb','Mo','Tc','Ru','Rh','Pd','Ag','Cd','In','Sn','Sb','Te','I','Xe','Cs','Ba','La','Ce','Pr','Nd',
+  'Pm','Sm','Eu','Gd','Tb','Dy','Ho','Er','Tm','Yb','Lu','Hf','Ta','W','Re','Os','Ir','Pt','Au','Hg',
+  'Tl','Pb','Bi','Po','At','Rn','Fr','Ra','Ac','Th','Pa','U','Np','Pu','Am','Cm','Bk','Cf','Es','Fm',
+  'Md','No','Lr','Rf','Db','Sg','Bh','Hs','Mt','Ds','Rg','Cn','Nh','Fl','Mc','Lv','Ts','Og'];
+const ELEMENT_LOOKUP = new Map(ELEMENTS.slice(1).map(s => [s.toLowerCase(), s]));
+
+const DASH_LINE = /^\s*-{5,}\s*$/;
+// ルート行のエコーとタイトル行のエコーの間に出てくる行（オーバーレイ指定、リンクの出入り）
+const BETWEEN_ROUTE_AND_TITLE = /^\s*$|^\s*\d+\/[^\s]*\/[^\s]*;\s*$|^\s*Leave Link|^\s*\(Enter /;
+
+function normalizeNewlines(text) { return text.replace(/\r\n?/g, '\n'); }
+function isNumberToken(t) { return /^[-+]?(\d+\.?\d*|\.\d+)([eEdD][-+]?\d+)?$/.test(t); }
+function isIntegerToken(t) { return /^[-+]?\d+$/.test(t); }
+function toNumber(t) { return parseFloat(t.replace(/[dD]/, 'e')); }
+
+function elementFromAtomicNumber(z) {
+  return (Number.isInteger(z) && z >= 1 && z < ELEMENTS.length) ? ELEMENTS[z] : null;
+}
+
+// 原子指定トークン（C, C1, CL, 6, C(Fragment=1), C-CA--0.25, Bq, X など）を元素記号に変換
+// 戻り値: { symbol, ghost, dummy } / 解釈できなければ null
+//   ghost: ゴースト原子（Bq, C-Bq など）→ 記号 'Bq'   dummy: ダミー原子（X）→ 記号 'X'
+function normalizeElement(token) {
+  if (isIntegerToken(token)) {
+    const z = parseInt(token, 10);
+    if (z === 0) return { symbol: 'Bq', ghost: true };
+    const s = elementFromAtomicNumber(z);
+    return s ? { symbol: s } : null;
+  }
+  const parts = token.split('(')[0].split('-');
+  if (parts.some(p => /^bq$/i.test(p))) return { symbol: 'Bq', ghost: true };
+  const m = parts[0].match(/^([A-Za-z]{1,2})/);
+  if (!m) return null;
+  const letters = m[1].toLowerCase();
+  if (letters.length === 2 && ELEMENT_LOOKUP.has(letters)) return { symbol: ELEMENT_LOOKUP.get(letters) };
+  if (letters[0] === 'x') return { symbol: 'X', dummy: true };
+  if (ELEMENT_LOOKUP.has(letters[0])) return { symbol: ELEMENT_LOOKUP.get(letters[0]) };
+  return null;
+}
+
+// 元の精度を落とさずに整形（小数6桁未満なら6桁にそろえ、それ以上はそのまま保つ）
+function coordText(token) {
+  if (/^[-+]?\d*\.\d{6,}$/.test(token)) return token.replace(/^\+/, '');
+  const v = toNumber(token);
+  return (Object.is(v, -0) ? 0 : v).toFixed(6);
+}
+
+function makeAtom(symbol, xs, ys, zs) {
+  return { symbol, x: toNumber(xs), y: toNumber(ys), z: toNumber(zs),
+           sx: coordText(xs), sy: coordText(ys), sz: coordText(zs) };
+}
+
+// 座標を桁揃えで並べる。桁数の多い数値（xtbの小数14桁など）でも必ず空白1つ以上で区切る
+function coordColumns(values) {
+  return values.map(v => ' ' + v.padStart(15)).join('');
+}
+
+function buildXyz(atoms, comment) {
+  const lines = [String(atoms.length), (comment || '').replace(/[\r\n]+/g, ' ').trim()];
+  for (const a of atoms) {
+    lines.push(a.symbol.padEnd(2) + coordColumns([a.sx, a.sy, a.sz]));
+  }
+  return lines.join('\n') + '\n';
+}
+
+// Hill 方式の組成式（C, H, その他アルファベット順）
+function formulaOf(symbols) {
+  const count = {};
+  for (const s of symbols) if (s !== 'X' && s !== 'Bq') count[s] = (count[s] || 0) + 1;
+  const keys = Object.keys(count);
+  let order;
+  if (count.C) order = ['C', ...(count.H ? ['H'] : []), ...keys.filter(k => k !== 'C' && k !== 'H').sort()];
+  else order = keys.sort();
+  return order.map(k => k + (count[k] > 1 ? count[k] : '')).join('');
+}
+
+// ---- インプットファイルの分子指定の1行 ----
+// 戻り値: {empty} / {atom, ghost} / {dummy} / {zmatrix} / {glued} / {invalid}
+function parseMoleculeLine(rawLine) {
+  const body = rawLine.split('!')[0].trim();
+  if (body === '') return { empty: true };
+  const m = body.match(/^([^\s,(]+(?:\([^)]*\))?[^\s,]*)(?:[\s,]+(.*))?$/);
+  if (!m) return { invalid: true };
+  const el = normalizeElement(m[1]);
+  if (!el) return { invalid: true };
+  const rest = (m[2] || '').split(/[\s,]+/).filter(Boolean);
+  if (rest.some(t => /^[-+]?\d*\.\d+[-+]?\d*\.\d/.test(t))) return { glued: true };   // 数値同士が空白なしで連結
+  const nums = [];
+  for (const t of rest) { if (isNumberToken(t)) nums.push(t); else break; }
+
+  let xyz = null;
+  if (nums.length >= 4 && isIntegerToken(nums[0]) && parseInt(nums[0], 10) <= 0) {
+    xyz = nums.slice(1, 4);                        // 凍結コード付き: El  0/-1  x y z
+  } else if (rest.length === 0 || (rest.length > 0 && nums.length === 0)) {
+    return { zmatrix: true };                      // "C" 単独、または変数による指定
+  } else if (isIntegerToken(nums[0]) && parseInt(nums[0], 10) > 0 &&
+             (nums.length === 2 || (nums.length >= 4 && isIntegerToken(nums[2])))) {
+    return { zmatrix: true };                      // El  1  1.09  2  109.5 ...
+  } else if (nums.length >= 3) {
+    xyz = nums.slice(0, 3);
+  } else {
+    return { zmatrix: true };
+  }
+  if (el.dummy) return { dummy: true };
+  return { atom: makeAtom(el.symbol, xyz[0], xyz[1], xyz[2]), ghost: !!el.ghost };
+}
+
+function ghostDummyWarnings(ghosts, dummies, includeGhost) {
+  const w = [];
+  if (ghosts > 0) w.push(msg(includeGhost ? 'warn.ghostIncluded' : 'warn.ghostExcluded', { n: ghosts }));
+  if (dummies > 0) w.push(msg('warn.dummyExcluded', { n: dummies }));
+  return w;
+}
+
+// ---- Gaussian インプットファイル (.gjf / .com) ----
+function parseGaussianInput(text, options = {}) {
+  const jobTexts = normalizeNewlines(text).split(/^[ \t]*--link1--[ \t]*$/im);
+  const jobs = [];
+  let zmatrixFound = false, invalidLine = null, gluedLine = null;
+
+  jobTexts.forEach((jobText) => {
+    const lines = jobText.split('\n');
+    let i = 0;
+    while (i < lines.length && !lines[i].trim().startsWith('#')) i++;   // Link0(%)行などを飛ばす
+    if (i >= lines.length) return;
+    const route = [];
+    while (i < lines.length && lines[i].trim() !== '') route.push(lines[i++].trim());
+    const job = { route: route.join(' '), title: '', atoms: [], dummies: 0, ghosts: 0 };
+    jobs.push(job);
+    if (/geom\s*[=(]\s*\(?[^\s]*allcheck/i.test(job.route)) return;    // タイトルも座標もchkから読む
+
+    while (i < lines.length && lines[i].trim() === '') i++;
+    const title = [];
+    while (i < lines.length && lines[i].trim() !== '') title.push(lines[i++].trim());
+    job.title = title.join(' ');
+    while (i < lines.length && lines[i].trim() === '') i++;
+    i++;                                                               // 電荷・多重度の行
+
+    for (; i < lines.length && lines[i].trim() !== ''; i++) {
+      const r = parseMoleculeLine(lines[i]);
+      if (r.empty) continue;
+      if (r.dummy) { job.dummies++; continue; }
+      if (r.atom) {
+        if (r.ghost) { job.ghosts++; if (!options.includeGhost) continue; }
+        job.atoms.push(r.atom);
+        continue;
+      }
+      if (r.glued) gluedLine = gluedLine || lines[i].trim();
+      else if (r.zmatrix && job.atoms.length === 0) zmatrixFound = true;
+      else invalidLine = invalidLine || lines[i].trim();
+      job.atoms = [];                                                  // 中途半端な結果は使わない
+      break;
+    }
+  });
+
+  let k = jobs.length - 1;
+  while (k >= 0 && jobs[k].atoms.length === 0) k--;
+  if (k < 0) {
+    if (gluedLine) throw i18nError('err.glued', { line: gluedLine });
+    if (zmatrixFound) throw i18nError('err.zmatrix');
+    if (invalidLine) throw i18nError('err.invalidLine', { line: invalidLine });
+    throw i18nError('err.noCoordinates');
+  }
+  const job = jobs[k];
+  const warnings = ghostDummyWarnings(job.ghosts, job.dummies, options.includeGhost);
+  const source = jobs.length > 1 ? msg('source.inputLink', { n: jobs.length, k: k + 1 }) : msg('source.input');
+  return { atoms: job.atoms, comment: job.title, source, warnings };
+}
+
+// ---- Gaussian アウトプットファイル (.out / .log) ----
+function readOrientationTable(lines, headerIdx, end, includeGhost) {
+  let i = headerIdx + 1, dashes = 0;
+  while (i < end && dashes < 2) { if (DASH_LINE.test(lines[i])) dashes++; i++; }
+  const atoms = [];
+  let dummies = 0, ghosts = 0;
+  for (; i < end; i++) {
+    if (DASH_LINE.test(lines[i])) break;
+    const p = lines[i].trim().split(/\s+/);
+    let z, xyz;
+    if (p.length >= 6) { z = parseInt(p[1], 10); xyz = p.slice(3, 6); }
+    else if (p.length === 5) { z = parseInt(p[1], 10); xyz = p.slice(2, 5); }
+    else break;
+    if (!xyz.every(isNumberToken)) break;
+    if (z === 0) {                                   // ゴースト原子（Bq）は原子番号 0
+      ghosts++;
+      if (includeGhost) atoms.push(makeAtom('Bq', xyz[0], xyz[1], xyz[2]));
+      continue;
+    }
+    const sym = elementFromAtomicNumber(z);
+    if (!sym) { dummies++; continue; }
+    atoms.push(makeAtom(sym, xyz[0], xyz[1], xyz[2]));
+  }
+  return { atoms, dummies, ghosts };
+}
+
+// 「---- / #ルート / ----」のエコーを探し、その後の「---- / タイトル / ----」を読む
+function findEchoedRouteAndTitle(lines, start, end) {
+  for (let i = start + 1; i < end; i++) {
+    if (!(DASH_LINE.test(lines[i - 1]) && lines[i].trim().startsWith('#'))) continue;
+    const route = [];
+    let j = i;
+    while (j < end && !DASH_LINE.test(lines[j])) route.push(lines[j++].trim());
+    const routeText = route.join('');
+    let k = j + 1;
+    while (k < end && !DASH_LINE.test(lines[k])) {
+      if (!BETWEEN_ROUTE_AND_TITLE.test(lines[k])) return { route: routeText, title: null };
+      k++;
+    }
+    const title = [];
+    let m = k + 1;
+    while (m < end && !DASH_LINE.test(lines[m]) && title.length < 10) title.push(lines[m++].trim());
+    if (m >= end || !DASH_LINE.test(lines[m])) return { route: routeText, title: null };
+    return { route: routeText, title: title.join(' ').trim() };
+  }
+  return { route: '', title: null };
+}
+
+// アーカイブ（1\1\...\\@、Windows版は 1|1|...||@）からルートとタイトルを読む
+function findArchive(lines, start, end) {
+  let found = null;
+  for (let i = start; i < end; i++) {
+    const m = lines[i].match(/^ ?1([\\|])1\1/);
+    if (!m) continue;
+    const sep = m[1];
+    let text = '';
+    for (let j = i; j < end; j++) {
+      text += lines[j].replace(/^ /, '');
+      if (text.includes(sep + sep + '@')) break;
+    }
+    const sections = text.split(sep + sep);
+    if (sections.length >= 3) found = { route: sections[1], title: sections[2].trim() };
+  }
+  return found;
+}
+
+function findOrientation(lines, start, end) {
+  let std = -1, inp = -1, zmat = -1;
+  for (let i = start; i < end; i++) {
+    const l = lines[i];
+    if (l.includes('orientation:')) {
+      if (l.includes('Standard orientation:')) std = i;
+      else if (l.includes('Input orientation:')) inp = i;
+      else if (l.includes('Z-Matrix orientation:')) zmat = i;
+    }
+  }
+  if (std >= 0) return { idx: std, type: 'Standard orientation' };
+  if (inp >= 0) return { idx: inp, type: 'Input orientation' };
+  if (zmat >= 0) return { idx: zmat, type: 'Z-Matrix orientation' };
+  return null;
+}
+
+function parseGaussianOutput(text, options = {}) {
+  const lines = normalizeNewlines(text).split('\n');
+  const starts = [];
+  lines.forEach((l, i) => { if (/^\s*Entering Gaussian System/.test(l)) starts.push(i); });
+  if (starts.length === 0 || starts[0] !== 0) starts.unshift(0);
+  const jobs = starts.map((s, k) => ({ start: s, end: k + 1 < starts.length ? starts[k + 1] : lines.length }));
+  // 先頭の区間がジョブ開始の前置き部分だけなら除外
+  if (jobs.length > 1 && !/Entering Gaussian System/.test(lines[jobs[0].start]) &&
+      !findOrientation(lines, jobs[0].start, jobs[0].end)) jobs.shift();
+
+  let k = jobs.length - 1, orient = null;
+  for (; k >= 0; k--) { orient = findOrientation(lines, jobs[k].start, jobs[k].end); if (orient) break; }
+  if (!orient) throw i18nError('err.noOrientation');
+
+  const job = jobs[k];
+  const { atoms, dummies, ghosts } = readOrientationTable(lines, orient.idx, job.end, options.includeGhost);
+  if (atoms.length === 0) throw i18nError('err.unreadableCoordinates');
+
+  // タイトル: エコー → アーカイブ → それ以前のジョブ の順に探す
+  const echo = findEchoedRouteAndTitle(lines, job.start, job.end);
+  let title = echo.title;
+  let route = echo.route;
+  if (title === null) {
+    const arc = findArchive(lines, job.start, job.end);
+    if (arc) { title = arc.title; route = route || arc.route; }
+  }
+  for (let p = k - 1; title === null && p >= 0; p--) {
+    const e = findEchoedRouteAndTitle(lines, jobs[p].start, jobs[p].end);
+    title = e.title !== null ? e.title : (findArchive(lines, jobs[p].start, jobs[p].end) || {}).title ?? null;
+  }
+
+  const warnings = [];
+  let normal = false, errorTerm = false, stationary = false;
+  for (let i = job.start; i < job.end; i++) {
+    const l = lines[i];
+    if (l.includes('Normal termination of Gaussian')) normal = true;
+    else if (l.includes('Error termination')) errorTerm = true;
+    else if (l.includes('Stationary point found') || l.includes('Optimization completed')) stationary = true;
+  }
+  const isOpt = /(^|[\s#\/])opt(\s|=|\(|$)/i.test(route);
+  if (errorTerm) warnings.push(msg('warn.errorTermination'));
+  else if (!normal) warnings.push(msg('warn.noNormalTermination'));
+  if (isOpt && !stationary) warnings.push(msg('warn.notConverged'));
+  if (k < jobs.length - 1) warnings.push(msg('warn.jobFallback', { n: jobs.length, k: k + 1 }));
+  warnings.push(...ghostDummyWarnings(ghosts, dummies, options.includeGhost));
+
+  const jobDesc = jobs.length > 1 ? msg('source.linkJob', { n: jobs.length, k: k + 1 }) : msg('source.singleJob');
+  return { atoms, comment: title || '', source: msg('source.output', { job: jobDesc, orient: orient.type }), warnings };
+}
+
+// ---- XYZ ファイル ----
+function parseXyzFile(text) {
+  const lines = normalizeNewlines(text).split('\n');
+  const frames = [];
+  const warnings = [];
+  let i = 0;
+  while (i < lines.length) {
+    const head = lines[i].trim();
+    if (head === '') { i++; continue; }
+    if (!/^\d+$/.test(head) || parseInt(head, 10) <= 0) {
+      if (frames.length === 0) throw i18nError('err.xyzHead');
+      warnings.push(msg('warn.xyzIgnoredFrom', { line: i + 1 }));
+      break;
+    }
+    const n = parseInt(head, 10);
+    if (i + 1 + n >= lines.length) {                 // 最後の座標行（i+1+n 行目）が存在しない
+      if (frames.length === 0) throw i18nError('err.xyzShort', { n });
+      warnings.push(msg('warn.xyzTruncated'));
+      break;
+    }
+    const atoms = [];
+    for (let k = 0; k < n; k++) {
+      const lineNo = i + 2 + k;
+      const t = lines[lineNo].trim().split(/\s+/);
+      const el = t.length >= 4 ? normalizeElement(t[0]) : null;
+      if (!el || !t.slice(1, 4).every(isNumberToken)) {
+        if (frames.length === 0) throw i18nError('err.xyzBadLine', { line: lineNo + 1, text: lines[lineNo].trim() });
+        warnings.push(msg('warn.xyzIgnoredLine', { line: lineNo + 1 }));
+        i = lines.length; break;
+      }
+      atoms.push(el.symbol);
+    }
+    if (atoms.length !== n) break;
+    frames.push({ start: i, n, symbols: atoms });
+    i += n + 2;
+  }
+  const f = frames[frames.length - 1];
+  const content = lines.slice(f.start, f.start + f.n + 2).join('\n') + '\n';
+  const source = frames.length > 1 ? msg('source.xyzFrames', { n: frames.length }) : msg('source.xyz');
+  if (frames.length > 1) warnings.unshift(msg('warn.xyzMultiFrame', { n: frames.length }));
+  return { content, symbols: f.symbols, comment: lines[f.start + 1] || '', source, warnings };
+}
+
+// ---- 編集内容の検証と原子数の自動更新 ----
+function validateXyzText(text) {
+  const lines = normalizeNewlines(text).split('\n');
+  while (lines.length && lines[lines.length - 1].trim() === '') lines.pop();
+  if (lines.length < 3) return { ok: false, error: msg('val.min3') };
+  const head = lines[0].trim();
+  if (head !== '' && !/^\d+$/.test(head)) {
+    return { ok: false, error: msg('val.head') };
+  }
+  const coordLines = [], symbols = [];
+  for (let i = 2; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (line === '') continue;
+    const t = line.split(/\s+/);
+    if (t.length < 4) return { ok: false, error: msg('val.need4', { line: i + 1 }), line: i };
+    const el = normalizeElement(t[0]);
+    if (!el) return { ok: false, error: msg('val.badElement', { line: i + 1, el: t[0] }), line: i };
+    if (!t.slice(1, 4).every(isNumberToken)) return { ok: false, error: msg('val.notNumber', { line: i + 1 }), line: i };
+    coordLines.push(line);
+    symbols.push(el.symbol);
+  }
+  if (coordLines.length === 0) return { ok: false, error: msg('val.none') };
+  const content = `${coordLines.length}\n${lines[1]}\n${coordLines.join('\n')}\n`;
+  return { ok: true, content, symbols };
+}
+
+// 0始まりの原子番号 → テキスト中の行番号（0始まり）。座標行は3行目以降の空でない行
+function lineIndexOfAtom(text, atomIndex) {
+  const lines = text.split('\n');
+  let n = -1;
+  for (let i = 2; i < lines.length; i++) {
+    if (lines[i].trim() === '') continue;
+    if (++n === atomIndex) return i;
+  }
+  return -1;
+}
+function atomIndexOfLine(text, lineIndex) {
+  const lines = text.split('\n');
+  if (lineIndex < 2 || lineIndex >= lines.length || lines[lineIndex].trim() === '') return -1;
+  let n = -1;
+  for (let i = 2; i <= lineIndex; i++) if (lines[i].trim() !== '') n++;
+  return n;
+}
+
+function detectFileKind(fileName, text) {
+  const ext = (fileName.match(/\.([^.]+)$/) || [, ''])[1].toLowerCase();
+  if (ext === 'gjf' || ext === 'com') return 'input';
+  if (ext === 'out' || ext === 'log') return 'output';
+  if (ext === 'xyz') return 'xyz';
+  if (/Entering Gaussian System|Gaussian, Inc\./.test(text)) return 'output';
+  if (/^\s*\d+\s*\n/.test(normalizeNewlines(text))) return 'xyz';
+  if (/^\s*#/m.test(text)) return 'input';
+  return null;
+}
+
+// ファイル全体を処理して { content, symbols, source, warnings } を返す
+function processText(fileName, text, options = {}) {
+  const kind = detectFileKind(fileName, text);
+  if (!kind) throw i18nError('err.unknownKind');
+  if (kind === 'xyz') return { kind, ...parseXyzFile(text) };
+  const parsed = kind === 'input' ? parseGaussianInput(text, options) : parseGaussianOutput(text, options);
+  return {
+    kind,
+    content: buildXyz(parsed.atoms, parsed.comment),
+    symbols: parsed.atoms.map(a => a.symbol),
+    comment: parsed.comment,
+    source: parsed.source,
+    warnings: parsed.warnings,
+  };
+}
+// ---- XYZ → Gaussian インプット（GaussViewで開く用。計算条件は仮） ----
+const ATOMIC_NUMBER = new Map(ELEMENTS.map((s, i) => [s, i]));
+function buildGjfFromXyz(xyzText) {
+  const lines = normalizeNewlines(xyzText).split('\n');
+  const title = (lines[1] || '').trim() || 'Title Card Required';   // 空のタイトル行は不可
+  const atomLines = [];
+  let electrons = 0;
+  for (let i = 2; i < lines.length; i++) {
+    const t = lines[i].trim().split(/\s+/);
+    if (t.length < 4) continue;
+    const el = normalizeElement(t[0]);
+    if (!el) continue;
+    if (!el.ghost && !el.dummy) electrons += ATOMIC_NUMBER.get(el.symbol) || 0;
+    atomLines.push(' ' + el.symbol.padEnd(2) + coordColumns(t.slice(1, 4).map(coordText)));
+  }
+  const multiplicity = electrons % 2 === 0 ? 1 : 2;
+  return `#p b3lyp/6-31g(d)\n\n${title}\n\n0 ${multiplicity}\n${atomLines.join('\n')}\n\n`;
+}
+// ==== PARSERS END ====
+
+
+// ==================== 画面の制御 ====================
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const els = {
+    drop: $('dropzone'), input: $('file-input'), error: $('error'), warnings: $('warnings'),
+    result: $('result'), title: $('result-title'), meta: $('result-meta'),
+    editor: $('xyz-editor'), editorMsg: $('editor-msg'), dirty: $('dirty-badge'),
+    labels: $('chk-labels'), viewer: $('viewer-3d'), apply: $('btn-apply'), toast: $('toast'),
+  };
+
+  const LABEL_DEFAULT = { size: 10, color: '#000000' };
+  const labelPref = { ...LABEL_DEFAULT };
+  const labelStyle = () => ({ backgroundColor: 'white', fontColor: labelPref.color, fontSize: labelPref.size,
+                              borderThickness: 0, backgroundOpacity: 0.2 });
+  const BASE_STYLE = { stick: { radius: 0.15 }, sphere: { radius: 0.4 } };
+  const GHOST_STYLE = { sphere: { radius: 0.2, color: '#ec4899' } };
+  const isGhostAtom = (a) => /^bq$/i.test(a.elem || '');
+
+  const state = {
+    fileName: '', downloadName: '', kind: '', source: '',
+    original: '', applied: '', symbols: [],
+    viewer: null, model: null, selected: null, dirty: false,
+    lastFile: null,   // { name, text } 設定変更時の再読み込み用
+    // 言語切り替え時に描き直すため、表示中のメッセージを { key, params } で保持
+    errorMsg: null, warnings: [], editorMsg: null,
+  };
+
+  // ---------- 表示ユーティリティ ----------
+  function showError(m) {
+    state.errorMsg = m || null;
+    els.error.textContent = m ? t(m) : '';
+    els.error.classList.toggle('hidden', !m);
+  }
+  function showWarnings(list) {
+    state.warnings = list || [];
+    els.warnings.textContent = '';
+    if (state.warnings.length === 0) { els.warnings.classList.add('hidden'); return; }
+    const ul = document.createElement('ul');
+    state.warnings.forEach(w => { const li = document.createElement('li'); li.textContent = t(w); ul.appendChild(li); });
+    els.warnings.appendChild(ul);
+    els.warnings.classList.remove('hidden');
+  }
+  function showEditorMsg(m) {
+    state.editorMsg = m || null;
+    els.editorMsg.textContent = m ? t(m) : '';
+    els.editorMsg.classList.toggle('hidden', !m);
+  }
+  let toastTimer = null;
+  function toast(msg) {
+    els.toast.textContent = msg;
+    els.toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => els.toast.classList.remove('show'), 1600);
+  }
+  function setDirty(v) {
+    state.dirty = v;
+    els.dirty.classList.toggle('hidden', !v);
+    els.apply.classList.toggle('attention', v);
+  }
+  function renderMeta() {
+    const lines = text => text.split('\n');
+    const comment = lines(state.applied)[1] || '';
+    const items = [
+      [t('meta.file'), state.fileName],
+      [t('meta.source'), t(state.source)],
+      [t('meta.atoms'), t('meta.atomsValue', { n: state.symbols.length })],
+      [t('meta.formula'), formulaOf(state.symbols) || '—'],
+      [t('meta.comment'), comment.trim() || t('meta.none')],
+    ];
+    els.meta.textContent = '';
+    items.forEach(([k, v]) => {
+      const li = document.createElement('li');
+      const b = document.createElement('b'); b.textContent = k + ': ';
+      li.appendChild(b); li.appendChild(document.createTextNode(v));
+      els.meta.appendChild(li);
+    });
+  }
+
+  // ---------- 3D ビューアー ----------
+  function ensureViewer() {
+    if (state.viewer) { state.viewer.resize(); return state.viewer; }
+    if (!window.$3Dmol) {
+      els.viewer.innerHTML = '<div class="viewer-fallback" data-i18n-html="viewer.fallback">' + t('viewer.fallback') + '</div>';
+      return null;
+    }
+    state.viewer = $3Dmol.createViewer(els.viewer, { backgroundColor: 'white' });
+    return state.viewer;
+  }
+
+  function drawLabels() {
+    const v = state.viewer;
+    v.removeAllLabels();
+    if (!els.labels.checked || !state.model) return;
+    state.model.selectedAtoms({}).forEach((a, i) => {
+      v.addLabel(String(i + 1), Object.assign({ position: { x: a.x, y: a.y, z: a.z } }, labelStyle()));
+    });
+  }
+
+  function drawHighlight() {
+    const v = state.viewer;
+    v.removeAllShapes();
+    if (state.selected === null || !state.model) return;
+    const a = state.model.selectedAtoms({})[state.selected];
+    if (!a) return;
+    v.addSphere({ center: { x: a.x, y: a.y, z: a.z }, radius: 0.72, color: '#f59e0b', opacity: 0.5 });
+  }
+
+  // ゴースト原子は距離から自動で結合が引かれないようにする
+  function detachGhostBonds(model) {
+    const atoms = model.selectedAtoms({});
+    const ghostIdx = new Set(atoms.filter(isGhostAtom).map(a => a.index));
+    if (ghostIdx.size === 0) return;
+    atoms.forEach(a => {
+      if (!a.bonds || a.bonds.length === 0) return;
+      if (ghostIdx.has(a.index)) { a.bonds = []; a.bondOrder = []; return; }
+      const keep = a.bonds.map((b, k) => [b, (a.bondOrder || [])[k] ?? 1]).filter(([b]) => !ghostIdx.has(b));
+      a.bonds = keep.map(x => x[0]);
+      a.bondOrder = keep.map(x => x[1]);
+    });
+  }
+
+  function loadModel(xyz, keepView) {
+    const v = ensureViewer();
+    if (!v) return;
+    const view = keepView && state.model ? v.getView() : null;
+    v.removeAllModels();
+    v.removeAllLabels();
+    v.removeAllShapes();
+    state.model = v.addModel(xyz, 'xyz');
+    detachGhostBonds(state.model);
+    v.setStyle({}, BASE_STYLE);
+    v.setStyle({ predicate: isGhostAtom }, GHOST_STYLE);
+    v.setClickable({}, true, function (atom) {
+      const idx = typeof atom.index === 'number' ? atom.index : atom.serial;
+      selectAtom(idx, true);
+    });
+    drawLabels();
+    drawHighlight();
+    if (view) v.setView(view); else v.zoomTo();
+    v.render();
+  }
+
+  function selectAtom(idx, fromViewer) {
+    state.selected = (idx === null || idx < 0 || idx >= state.symbols.length) ? null : idx;
+    if (state.viewer) { drawHighlight(); state.viewer.render(); }
+    if (fromViewer && state.selected !== null) highlightEditorLine(state.selected);
+  }
+
+  // ---------- エディタ ----------
+  function highlightEditorLine(atomIdx) {
+    const ta = els.editor;
+    const text = ta.value;
+    const lineIdx = lineIndexOfAtom(text, atomIdx);
+    if (lineIdx < 0) return;
+    const lines = text.split('\n');
+    let start = 0;
+    for (let i = 0; i < lineIdx; i++) start += lines[i].length + 1;
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(start, start + lines[lineIdx].length);
+    const lh = parseFloat(getComputedStyle(ta).lineHeight) || 18;
+    ta.scrollTop = Math.max(0, lineIdx * lh - ta.clientHeight / 2 + lh);
+  }
+
+  function syncSelectionFromCaret() {
+    if (state.dirty) return;   // 未反映の編集中は対応がずれるので同期しない
+    const ta = els.editor;
+    const lineIdx = ta.value.slice(0, ta.selectionStart).split('\n').length - 1;
+    selectAtom(atomIndexOfLine(ta.value, lineIdx), false);
+  }
+
+  function applyEdits() {
+    const v = validateXyzText(els.editor.value);
+    if (!v.ok) { showEditorMsg(v.error); return false; }
+    showEditorMsg('');
+    state.applied = v.content;
+    state.symbols = v.symbols;
+    els.editor.value = v.content;
+    setDirty(false);
+    if (state.selected !== null && state.selected >= state.symbols.length) state.selected = null;
+    loadModel(v.content, true);
+    renderMeta();
+    return true;
+  }
+
+  function resetToOriginal() {
+    els.editor.value = state.original;
+    state.applied = state.original;
+    state.symbols = validateXyzText(state.original).symbols || state.symbols;
+    state.selected = null;
+    setDirty(false);
+    showEditorMsg('');
+    loadModel(state.original, true);
+    renderMeta();
+    toast(t('toast.reverted'));
+  }
+
+  // ---------- ファイル読み込み ----------
+  const els_ghost = $('chk-ghost');
+  try { els_ghost.checked = localStorage.getItem('g2x-include-ghost') === '1'; } catch (e) { /* 保存領域が使えない環境 */ }
+
+  function handleFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onerror = () => showError(msg('err.readFailed'));
+    reader.onload = () => {
+      state.lastFile = { name: file.name, text: String(reader.result) };
+      processLoaded(false);
+    };
+    reader.readAsText(file);
+  }
+
+  function processLoaded(keepView) {
+    const name = state.lastFile.name;
+    let res;
+    try {
+      res = processText(name, state.lastFile.text, { includeGhost: els_ghost.checked });
+    } catch (e) {
+      showError(e.i18n || e.message);
+      showWarnings([]);
+      els.result.classList.add('hidden');
+      return;
+    }
+    showError('');
+    showWarnings(res.warnings);
+    state.fileName = name;
+    state.kind = res.kind;
+    state.source = res.source;
+    state.downloadName = res.kind === 'xyz' ? name : name.replace(/\.[^.]*$/, '') + '.xyz';
+    state.original = res.content;
+    state.applied = res.content;
+    state.symbols = res.symbols;
+    state.selected = null;
+    els.title.dataset.i18n = res.kind === 'xyz' ? 'result.loaded' : 'result.converted';
+    els.title.textContent = t(els.title.dataset.i18n);
+    els.editor.value = res.content;
+    els.editor.scrollTop = 0;
+    setDirty(false);
+    showEditorMsg('');
+    renderMeta();
+    els.result.classList.remove('hidden');
+    loadModel(res.content, keepView);
+  }
+
+  els_ghost.addEventListener('change', () => {
+    try { localStorage.setItem('g2x-include-ghost', els_ghost.checked ? '1' : '0'); } catch (e) { /* 無視 */ }
+    if (!state.lastFile || state.kind === 'xyz') return;
+    const edited = state.dirty || state.applied !== state.original;
+    if (edited && !confirm(t('confirm.reload'))) {
+      els_ghost.checked = !els_ghost.checked;
+      try { localStorage.setItem('g2x-include-ghost', els_ghost.checked ? '1' : '0'); } catch (e) { /* 無視 */ }
+      return;
+    }
+    processLoaded(true);
+  });
+
+  els.input.addEventListener('change', (e) => {
+    handleFile(e.target.files[0]);
+    e.target.value = '';   // 同じファイルを再選択しても読み込めるように
+  });
+  ['dragenter', 'dragover'].forEach(t => els.drop.addEventListener(t, (e) => {
+    e.preventDefault(); els.drop.classList.add('dragover');
+  }));
+  ['dragleave', 'drop'].forEach(t => els.drop.addEventListener(t, () => els.drop.classList.remove('dragover')));
+  els.drop.addEventListener('drop', (e) => { e.preventDefault(); handleFile(e.dataTransfer.files[0]); });
+  // ドロップゾーン外にファイルを落としてもページが切り替わらないように
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => e.preventDefault());
+
+  // ---------- ボタン類 ----------
+  els.editor.addEventListener('input', () => { setDirty(els.editor.value !== state.applied); showEditorMsg(''); });
+  els.editor.addEventListener('click', syncSelectionFromCaret);
+  els.editor.addEventListener('keyup', (e) => {
+    if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key)) syncSelectionFromCaret();
+  });
+  els.apply.addEventListener('click', applyEdits);
+  $('btn-reset').addEventListener('click', resetToOriginal);
+  // ---------- ラベルの大きさ・色 ----------
+  const labelEls = { box: $('label-opts'), size: $('label-size'), sizeVal: $('label-size-val'), color: $('label-color') };
+  try {
+    const s = parseInt(localStorage.getItem('g2x-label-size'), 10);
+    const c = localStorage.getItem('g2x-label-color');
+    if (s >= 6 && s <= 24) labelPref.size = s;
+    if (/^#[0-9a-f]{6}$/i.test(c || '')) labelPref.color = c;
+  } catch (e) { /* 保存領域が使えない環境 */ }
+  function syncLabelControls() {
+    labelEls.size.value = labelPref.size;
+    labelEls.sizeVal.textContent = labelPref.size;
+    labelEls.color.value = labelPref.color;
+    labelEls.box.classList.toggle('disabled', !els.labels.checked);
+  }
+  let labelRedrawQueued = false;
+  function redrawLabels() {
+    if (labelRedrawQueued) return;
+    labelRedrawQueued = true;
+    requestAnimationFrame(() => {
+      labelRedrawQueued = false;
+      if (state.viewer && state.model) { drawLabels(); state.viewer.render(); }
+    });
+  }
+  function saveLabelPref() {
+    try {
+      localStorage.setItem('g2x-label-size', String(labelPref.size));
+      localStorage.setItem('g2x-label-color', labelPref.color);
+    } catch (e) { /* 無視 */ }
+  }
+  labelEls.size.addEventListener('input', () => {
+    labelPref.size = parseInt(labelEls.size.value, 10);
+    labelEls.sizeVal.textContent = labelPref.size;
+    redrawLabels();
+  });
+  labelEls.size.addEventListener('change', saveLabelPref);
+  labelEls.color.addEventListener('input', () => { labelPref.color = labelEls.color.value; redrawLabels(); });
+  labelEls.color.addEventListener('change', saveLabelPref);
+  $('btn-label-default').addEventListener('click', () => {
+    Object.assign(labelPref, LABEL_DEFAULT);
+    syncLabelControls(); saveLabelPref(); redrawLabels();
+  });
+  syncLabelControls();
+
+  els.labels.addEventListener('change', () => {
+    syncLabelControls();
+    if (state.viewer && state.model) { drawLabels(); state.viewer.render(); }
+  });
+  $('btn-resetview').addEventListener('click', () => { if (state.viewer) { state.viewer.zoomTo(); state.viewer.render(); } });
+  $('btn-png').addEventListener('click', () => {
+    if (!state.viewer) return;
+    const a = document.createElement('a');
+    a.href = state.viewer.pngURI();
+    a.download = state.downloadName.replace(/\.xyz$/i, '') + '.png';
+    document.body.appendChild(a); a.click(); a.remove();
+  });
+
+  function currentContentForExport() {
+    if (state.dirty && !applyEdits()) return null;   // 未反映の編集は検証・原子数更新してから出力
+    return state.applied;
+  }
+  function saveText(content, fileName) {
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = fileName;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  $('btn-download').addEventListener('click', () => {
+    const content = currentContentForExport();
+    if (content !== null) saveText(content, state.downloadName);
+  });
+  $('btn-gjf').addEventListener('click', () => {
+    const content = currentContentForExport();
+    if (content === null) return;
+    saveText(buildGjfFromXyz(content), state.downloadName.replace(/\.xyz$/i, '') + '.gjf');
+  });
+  $('btn-copy').addEventListener('click', async () => {
+    const content = currentContentForExport();
+    if (content === null) return;
+    try {
+      await navigator.clipboard.writeText(content);
+    } catch (e) {
+      const ta = document.createElement('textarea');
+      ta.value = content; document.body.appendChild(ta); ta.select();
+      document.execCommand('copy'); ta.remove();
+    }
+    toast(t('toast.copied'));
+  });
+
+  // ---------- 言語切り替え ----------
+  function applyLanguage(lang) {
+    LANG = I18N[lang] ? lang : 'ja';
+    document.documentElement.lang = LANG;
+    document.title = t('app.title');
+    document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+    document.querySelectorAll('[data-i18n-html]').forEach(el => { el.innerHTML = t(el.dataset.i18nHtml); });
+    document.querySelectorAll('[data-i18n-title]').forEach(el => { el.title = t(el.dataset.i18nTitle); });
+    document.querySelectorAll('[data-i18n-aria]').forEach(el => { el.setAttribute('aria-label', t(el.dataset.i18nAria)); });
+    const langBtn = $('btn-lang');
+    langBtn.textContent = t('lang.switch');
+    langBtn.lang = LANG === 'ja' ? 'en' : 'ja';
+    $('app-version').textContent = t('footer.version', { v: APP_VERSION, d: APP_DATE }) +
+      (APP_BUILD === 'standalone' ? t('footer.standalone') : '');
+    // 表示中の動的メッセージも描き直す
+    showError(state.errorMsg);
+    showWarnings(state.warnings);
+    showEditorMsg(state.editorMsg);
+    if (state.lastFile && !els.result.classList.contains('hidden')) renderMeta();
+  }
+  $('btn-lang').addEventListener('click', () => {
+    const next = LANG === 'ja' ? 'en' : 'ja';
+    try { localStorage.setItem('g2x-lang', next); } catch (e) { /* 無視 */ }
+    applyLanguage(next);
+  });
+  let initialLang = null;
+  try { initialLang = localStorage.getItem('g2x-lang'); } catch (e) { /* 無視 */ }
+  if (!initialLang) initialLang = /^ja\b/i.test(navigator.language || '') ? 'ja' : 'en';
+  applyLanguage(initialLang);
+})();
+</script>
+</body>
+</html>
