@@ -1,16 +1,18 @@
 <!DOCTYPE html>
 <!--
   Gaussian16 → XYZ Converter & Viewer
-  Version 1.0.0 (2026-11-26)
+  Version 1.1.0 (2026-12-01)
   Copyright (c) 2026 Ken-ichi Yamashita — MIT License (see LICENSE)
   Changelog:
+    1.1.0 (2026-12-01)  画面幅に追従するレイアウト、3D表示の高さ調整、複数フレームXYZのフレーム選択
+                        Fluid layout, resizable 3D view, frame selection for multi-frame XYZ
     1.0.0 (2026-11-26)  初版公開 / Initial public release
 -->
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="version" content="1.0.0">
+<meta name="version" content="1.1.0">
 <meta name="description" content="Gaussian 16 のインプット/アウトプットファイルから座標を抽出してXYZ形式に変換し、3D表示・編集できるブラウザツール。ファイルは外部に送信されません。">
 <title>Gaussian16 → XYZ 変換・表示ツール</title>
 <!-- 3Dmol.js (BSD-3-Clause) を埋め込んだオフライン版。build_standalone.py で生成 -->
@@ -132,7 +134,7 @@ var root,factory;root=this,factory=()=>(()=>{var __webpack_modules__={3(e,t,i){v
     min-height: 100vh;
     line-height: 1.5;
   }
-  .wrap { max-width: 1024px; margin: 0 auto; padding: 32px 16px; }
+  .wrap { max-width: 1800px; margin: 0 auto; padding: 32px 16px; }
   .card { background: #fff; border-radius: 10px; box-shadow: 0 10px 30px rgba(30, 41, 59, .12); padding: 32px; }
   h1 { font-size: 1.75rem; margin: 0 0 4px; }
   .topbar { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
@@ -184,7 +186,9 @@ var root,factory;root=this,factory=()=>(()=>{var __webpack_modules__={3(e,t,i){v
                  background: var(--amber-50); border: 1px solid var(--amber-200); border-radius: 6px; padding: 5px 8px; }
   .export-note code { white-space: nowrap; font-family: ui-monospace, Consolas, Menlo, monospace; }
   .grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
-  @media (min-width: 768px) { .grid { grid-template-columns: 1fr 1fr; } }
+  @media (min-width: 768px) { .grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
+  /* 3D表示と編集欄の高さ。既定は画面幅に比例、グリップのドラッグで変更（--pane-h） */
+  .grid { --pane-h-default: clamp(360px, 34vw, 82vh); }
   .panel { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 14px; min-width: 0; }
   .panel-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
   .panel-head h3 { font-size: .875rem; margin: 0; color: var(--gray-700); }
@@ -197,11 +201,23 @@ var root,factory;root=this,factory=()=>(()=>{var __webpack_modules__={3(e,t,i){v
   .label-opts input[type=range] { width: 90px; accent-color: var(--indigo-600); }
   .label-opts input[type=color] { width: 28px; height: 22px; padding: 0; border: 1px solid var(--gray-300); border-radius: 4px; background: #fff; cursor: pointer; }
   .label-opts output { display: inline-block; min-width: 2.2em; font-variant-numeric: tabular-nums; }
-  #viewer-3d { position: relative; width: 100%; height: 384px; border: 1px solid var(--gray-300); border-radius: 6px; overflow: hidden; }
+  #viewer-3d { position: relative; width: 100%; height: var(--pane-h, var(--pane-h-default)); min-height: 200px;
+               border: 1px solid var(--gray-300); border-radius: 6px; overflow: hidden; }
+  .viewer-grip { height: 14px; margin-top: 2px; cursor: ns-resize; touch-action: none; border-radius: 4px;
+                 display: flex; align-items: center; justify-content: center; user-select: none; }
+  .viewer-grip::before { content: ""; width: 44px; height: 4px; border-radius: 2px; background: var(--gray-300); }
+  .viewer-grip:hover::before, .viewer-grip.dragging::before { background: var(--indigo-500); }
+
+  .frame-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 14px;
+               background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px 12px; font-size: .85rem; color: var(--gray-700); }
+  .frame-bar b { font-weight: 600; }
+  .frame-bar select { flex: 1 1 260px; min-width: 0; max-width: 640px; font: inherit; font-size: .8rem; padding: 3px 6px;
+                      border: 1px solid var(--gray-300); border-radius: 6px; background: #fff; }
+  .frame-bar .count { font-variant-numeric: tabular-nums; color: var(--gray-500); }
   .viewer-fallback { display: flex; align-items: center; justify-content: center; height: 100%; padding: 16px; text-align: center; font-size: .85rem; color: var(--gray-500); }
 
   #xyz-editor {
-    width: 100%; height: 384px; resize: vertical; border: 1px solid var(--gray-300); border-radius: 6px;
+    width: 100%; height: var(--pane-h, var(--pane-h-default)); min-height: 200px; resize: vertical; border: 1px solid var(--gray-300); border-radius: 6px;
     padding: 8px; font-family: ui-monospace, Consolas, "SFMono-Regular", Menlo, monospace;
     font-size: 12px; line-height: 1.5; color: var(--gray-800); white-space: pre; overflow: auto;
   }
@@ -270,7 +286,17 @@ var root,factory;root=this,factory=()=>(()=>{var __webpack_modules__={3(e,t,i){v
           </div>
         </div>
 
-        <div class="grid">
+        <div class="frame-bar hidden" id="frame-bar">
+          <b data-i18n="frame.label"></b>
+          <button class="btn btn-sm btn-outline" id="frame-first" type="button" data-i18n-title="frame.first">|◀</button>
+          <button class="btn btn-sm btn-outline" id="frame-prev" type="button" data-i18n-title="frame.prev">◀</button>
+          <select id="frame-select" data-i18n-aria="frame.label"></select>
+          <button class="btn btn-sm btn-outline" id="frame-next" type="button" data-i18n-title="frame.next">▶</button>
+          <button class="btn btn-sm btn-outline" id="frame-last" type="button" data-i18n-title="frame.last">▶|</button>
+          <span class="count" id="frame-count"></span>
+        </div>
+
+        <div class="grid" id="panes">
           <div class="panel">
             <div class="panel-head">
               <h3 data-i18n="viewer.heading"></h3>
@@ -289,6 +315,7 @@ var root,factory;root=this,factory=()=>(()=>{var __webpack_modules__={3(e,t,i){v
               <button class="btn btn-sm btn-outline" id="btn-label-default" type="button" data-i18n="label.default"></button>
             </div>
             <div id="viewer-3d"></div>
+            <div class="viewer-grip" id="viewer-grip" role="separator" aria-orientation="horizontal" data-i18n-title="viewer.grip"></div>
             <p class="hint" data-i18n="viewer.hint"></p>
           </div>
 
@@ -337,8 +364,8 @@ var root,factory;root=this,factory=()=>(()=>{var __webpack_modules__={3(e,t,i){v
 // ==== PARSERS START ====
 // ここから下はDOMに依存しない純粋な関数（解析・整形）と、表示文言の辞書
 
-const APP_VERSION = '1.0.0';
-const APP_DATE = '2026-11-26';
+const APP_VERSION = '1.1.0';
+const APP_DATE = '2026-12-01';
 const APP_BUILD = 'standalone';   // build_standalone.py がオフライン版では 'standalone' に置き換える
 
 // ---- 表示文言（日本語 / English）。{name} は差し込み値 ----
@@ -363,7 +390,15 @@ const I18N = {
     'viewer.resetview.title': '分子全体が見えるように視点を戻す',
     'viewer.png': 'PNG保存',
     'viewer.png.title': '現在の表示をPNG画像で保存',
-    'viewer.hint': 'ドラッグで回転、スクロールでズーム ｜ 原子をクリックすると右の該当行をハイライト',
+    'viewer.hint': 'ドラッグで回転、スクロールでズーム ｜ 原子をクリックすると右の該当行をハイライト ｜ 下のつまみをドラッグで高さを変更（ダブルクリックで元の高さ）',
+    'viewer.grip': 'ドラッグで高さを変更（ダブルクリックで元の高さに戻す）',
+    'frame.label': 'フレーム:',
+    'frame.first': '最初のフレーム',
+    'frame.prev': '前のフレーム',
+    'frame.next': '次のフレーム',
+    'frame.last': '最後のフレーム',
+    'frame.count': '全 {n} フレーム',
+    'confirm.frame': 'フレームを切り替えると、編集内容は破棄されます。よろしいですか？',
     'viewer.fallback': '3D表示用ライブラリ（3Dmol.js）を読み込めませんでした。<br>ネットワーク接続を確認してください。XYZへの変換とダウンロードは利用できます。',
     'label.size': 'ラベルの大きさ',
     'label.color': 'ラベルの色',
@@ -379,7 +414,7 @@ const I18N = {
     'howto.heading': '📝 使い方',
     'howto.input': '<strong>インプットファイル (.gjf, .com):</strong> 分子指定（デカルト座標）から抽出します。Link1で連結されている場合は、座標を含む最後のジョブを使います。凍結コード・Fragment指定・ONIOMの層指定にも対応しています（Z-matrix形式は非対応）。',
     'howto.output': '<strong>アウトプットファイル (.out, .log):</strong> 最後のジョブの最後の構造（構造最適化なら最終構造）を抽出します。最適化が収束していない、エラー終了しているなどの場合は警告を表示します。',
-    'howto.xyz': '<strong>XYZファイル (.xyz):</strong> そのまま読み込んで3D表示します。複数フレームを含む場合は最後のフレームを表示します。',
+    'howto.xyz': '<strong>XYZファイル (.xyz):</strong> そのまま読み込んで3D表示します。複数フレーム（構造最適化の軌跡や配座探索の結果など）を含む場合は最初のフレームを表示し、上部のフレーム選択で切り替えられます。',
     'howto.comment': '<strong>コメント行:</strong> Gaussianのタイトル行をXYZファイルの2行目に記載します。',
     'howto.gjf': '<strong>GJFをダウンロード:</strong> 表示中の構造をGaussianインプット形式で保存します（GaussView 5 など .xyz を開けない環境で構造を開く用）。ルート行は仮の <code>#p b3lyp/6-31g(d)</code>、タイトルはコメント行、電荷は 0、多重度は電子数から 1 または 2 を自動設定します。計算前に必ず確認・修正してください。',
     'howto.labels': '<strong>原子ラベル:</strong> 各原子の通し番号（1から開始、XYZファイルの並び順）を表示します。大きさと色は変更でき、設定はブラウザに記憶されます（PNG保存にも反映）。',
@@ -406,7 +441,7 @@ const I18N = {
     'source.singleJob': '単一ジョブ',
     'source.linkJob': 'Link1で連結された {n} ジョブ中 {k} 番目',
     'source.xyz': 'XYZ',
-    'source.xyzFrames': 'XYZ（{n} フレーム中の最後のフレーム）',
+    'source.xyzFrames': 'XYZ（{n} フレーム中 {k} 番目）',
 
     'warn.ghostIncluded': 'ゴースト原子 {n} 個を元素記号 Bq として含めています。Bq を解釈できないソフトもあるので注意してください。',
     'warn.ghostExcluded': 'ゴースト原子（Bq）{n} 個は出力に含めていません。含めるには「ゴースト原子（Bq）を出力に含める」をONにしてください。',
@@ -418,7 +453,7 @@ const I18N = {
     'warn.xyzIgnoredFrom': '{line} 行目以降は XYZ 形式として解釈できないため無視しました。',
     'warn.xyzTruncated': '最後のフレームが途中で途切れているため無視しました。',
     'warn.xyzIgnoredLine': '{line} 行目以降は解釈できないため無視しました。',
-    'warn.xyzMultiFrame': 'このファイルには {n} 個の構造（フレーム）が含まれています。最後のフレームのみを表示しています。',
+    'warn.xyzMultiFrame': 'このファイルには {n} 個の構造（フレーム）が含まれています。表示するフレームは「フレーム:」で選べます。',
 
     'err.glued': '座標の数値の間に空白がない行があります: 「{line}」。このままではGaussianやGaussViewでも読めません。元のXYZファイルなどから作り直してください。',
     'err.zmatrix': 'Z-matrix形式（または変数を使った座標指定）のインプットには対応していません。計算後のアウトプットファイル（.out / .log）を読み込むか、デカルト座標で保存し直してください。',
@@ -463,7 +498,15 @@ const I18N = {
     'viewer.resetview.title': 'Zoom to fit the whole molecule',
     'viewer.png': 'Save PNG',
     'viewer.png.title': 'Save the current view as a PNG image',
-    'viewer.hint': 'Drag to rotate, scroll to zoom | Click an atom to highlight its line on the right',
+    'viewer.hint': 'Drag to rotate, scroll to zoom | Click an atom to highlight its line on the right | Drag the handle below to change the height (double-click to reset)',
+    'viewer.grip': 'Drag to change the height (double-click to reset)',
+    'frame.label': 'Frame:',
+    'frame.first': 'First frame',
+    'frame.prev': 'Previous frame',
+    'frame.next': 'Next frame',
+    'frame.last': 'Last frame',
+    'frame.count': '{n} frames in total',
+    'confirm.frame': 'Switching frames will discard your edits. Continue?',
     'viewer.fallback': 'Could not load the 3D library (3Dmol.js).<br>Please check your network connection. Conversion and download still work.',
     'label.size': 'Label size',
     'label.color': 'Label color',
@@ -479,7 +522,7 @@ const I18N = {
     'howto.heading': '📝 How to use',
     'howto.input': '<strong>Input files (.gjf, .com):</strong> Coordinates are taken from the molecule specification (Cartesian). For Link1 jobs, the last job containing coordinates is used. Freeze codes, Fragment specifiers and ONIOM layers are supported (Z-matrix input is not).',
     'howto.output': '<strong>Output files (.out, .log):</strong> The last structure of the last job is extracted (the final geometry for optimizations). A warning is shown if the optimization did not converge or the job ended with an error.',
-    'howto.xyz': '<strong>XYZ files (.xyz):</strong> Loaded as is and shown in 3D. For multi-frame files, the last frame is shown.',
+    'howto.xyz': '<strong>XYZ files (.xyz):</strong> Loaded as is and shown in 3D. For multi-frame files (e.g., optimization trajectories or conformer ensembles), the first frame is shown and you can switch frames with the frame selector.',
     'howto.comment': '<strong>Comment line:</strong> The Gaussian title line is written to line 2 of the XYZ file.',
     'howto.gjf': '<strong>Download GJF:</strong> Saves the current structure as a Gaussian input file, so it can be opened in software that cannot read .xyz (e.g., GaussView 5). The route line is a placeholder <code>#p b3lyp/6-31g(d)</code>, the title is the comment line, the charge is 0, and the multiplicity (1 or 2) is set from the electron count. Always check and edit it before running a calculation.',
     'howto.labels': '<strong>Atom labels:</strong> Shows each atom\'s serial number (starting at 1, in XYZ order). Size and color can be changed; settings are remembered by your browser and are included in saved PNGs.',
@@ -506,7 +549,7 @@ const I18N = {
     'source.singleJob': 'single job',
     'source.linkJob': 'job {k} of {n} Link1 jobs',
     'source.xyz': 'XYZ',
-    'source.xyzFrames': 'XYZ (last of {n} frames)',
+    'source.xyzFrames': 'XYZ (frame {k} of {n})',
 
     'warn.ghostIncluded': '{n} ghost atom(s) are included with the symbol Bq. Note that some software cannot read Bq.',
     'warn.ghostExcluded': '{n} ghost atom(s) (Bq) are not included. Turn on “Include ghost atoms (Bq) in output” to include them.',
@@ -518,7 +561,7 @@ const I18N = {
     'warn.xyzIgnoredFrom': 'Lines from {line} onward could not be read as XYZ and were ignored.',
     'warn.xyzTruncated': 'The last frame is incomplete and was ignored.',
     'warn.xyzIgnoredLine': 'Lines from {line} onward could not be read and were ignored.',
-    'warn.xyzMultiFrame': 'This file contains {n} structures (frames). Only the last frame is shown.',
+    'warn.xyzMultiFrame': 'This file contains {n} structures (frames). Use “Frame:” to choose which one to show.',
 
     'err.glued': 'Some coordinates have no space between numbers: “{line}”. Gaussian and GaussView cannot read this either. Please regenerate the file, e.g. from the original XYZ.',
     'err.zmatrix': 'Z-matrix input (or coordinates given by variables) is not supported. Load the output file (.out / .log) instead, or save the input with Cartesian coordinates.',
@@ -863,6 +906,9 @@ function parseGaussianOutput(text, options = {}) {
 }
 
 // ---- XYZ ファイル ----
+function xyzSource(k, n) { return n > 1 ? msg('source.xyzFrames', { k: k + 1, n }) : msg('source.xyz'); }
+
+// 全フレームを読み、frames（各フレームの content / symbols / comment）を返す。既定の表示は最初のフレーム
 function parseXyzFile(text) {
   const lines = normalizeNewlines(text).split('\n');
   const frames = [];
@@ -898,11 +944,15 @@ function parseXyzFile(text) {
     frames.push({ start: i, n, symbols: atoms });
     i += n + 2;
   }
-  const f = frames[frames.length - 1];
-  const content = lines.slice(f.start, f.start + f.n + 2).join('\n') + '\n';
-  const source = frames.length > 1 ? msg('source.xyzFrames', { n: frames.length }) : msg('source.xyz');
-  if (frames.length > 1) warnings.unshift(msg('warn.xyzMultiFrame', { n: frames.length }));
-  return { content, symbols: f.symbols, comment: lines[f.start + 1] || '', source, warnings };
+  const list = frames.map(f => ({
+    content: lines.slice(f.start, f.start + f.n + 2).join('\n') + '\n',
+    symbols: f.symbols,
+    comment: lines[f.start + 1] || '',
+  }));
+  if (list.length > 1) warnings.unshift(msg('warn.xyzMultiFrame', { n: list.length }));
+  const first = list[0];
+  return { content: first.content, symbols: first.symbols, comment: first.comment,
+           source: xyzSource(0, list.length), warnings, frames: list };
 }
 
 // ---- 編集内容の検証と原子数の自動更新 ----
@@ -1019,6 +1069,7 @@ function buildGjfFromXyz(xyzText) {
     original: '', applied: '', symbols: [],
     viewer: null, model: null, selected: null, dirty: false,
     lastFile: null,   // { name, text } 設定変更時の再読み込み用
+    frames: null, frameIdx: 0, baseName: '',   // 複数フレームXYZ
     // 言語切り替え時に描き直すため、表示中のメッセージを { key, params } で保持
     errorMsg: null, warnings: [], editorMsg: null,
   };
@@ -1222,21 +1273,123 @@ function buildGjfFromXyz(xyzText) {
     showWarnings(res.warnings);
     state.fileName = name;
     state.kind = res.kind;
-    state.source = res.source;
-    state.downloadName = res.kind === 'xyz' ? name : name.replace(/\.[^.]*$/, '') + '.xyz';
-    state.original = res.content;
-    state.applied = res.content;
-    state.symbols = res.symbols;
+    state.baseName = name.replace(/\.[^.]*$/, '');
+    state.frames = res.frames && res.frames.length > 1 ? res.frames : null;
     state.selected = null;
     els.title.dataset.i18n = res.kind === 'xyz' ? 'result.loaded' : 'result.converted';
     els.title.textContent = t(els.title.dataset.i18n);
-    els.editor.value = res.content;
+    els.result.classList.remove('hidden');
+    buildFrameOptions();
+    showContent(res.content, res.symbols, res.source, 0, keepView);
+  }
+
+  // 表示する構造（1フレーム分のXYZ）をエディタと3Dに設定する
+  function showContent(content, symbols, source, frameIdx, keepView) {
+    state.frameIdx = frameIdx;
+    state.source = source;
+    state.downloadName = state.kind === 'xyz' && !state.frames ? state.fileName
+      : state.baseName + (state.frames ? `_frame${frameIdx + 1}` : '') + '.xyz';
+    state.original = content;
+    state.applied = content;
+    state.symbols = symbols;
+    if (state.selected !== null && state.selected >= symbols.length) state.selected = null;
+    els.editor.value = content;
     els.editor.scrollTop = 0;
     setDirty(false);
     showEditorMsg('');
     renderMeta();
-    els.result.classList.remove('hidden');
-    loadModel(res.content, keepView);
+    syncFrameBar();
+    loadModel(content, keepView);
+  }
+
+  // ---------- 複数フレーム ----------
+  const frameEls = { bar: $('frame-bar'), select: $('frame-select'), count: $('frame-count'),
+                     first: $('frame-first'), prev: $('frame-prev'), next: $('frame-next'), last: $('frame-last') };
+  function buildFrameOptions() {
+    frameEls.select.textContent = '';
+    frameEls.bar.classList.toggle('hidden', !state.frames);
+    if (!state.frames) return;
+    const frag = document.createDocumentFragment();
+    state.frames.forEach((f, i) => {
+      const o = document.createElement('option');
+      o.value = String(i);
+      const c = f.comment.trim();
+      o.textContent = `${i + 1}${c ? ': ' + (c.length > 80 ? c.slice(0, 80) + '…' : c) : ''}`;
+      frag.appendChild(o);
+    });
+    frameEls.select.appendChild(frag);
+  }
+  function syncFrameBar() {
+    if (!state.frames) return;
+    const n = state.frames.length, k = state.frameIdx;
+    frameEls.select.value = String(k);
+    frameEls.count.textContent = t('frame.count', { n });
+    frameEls.first.disabled = frameEls.prev.disabled = k === 0;
+    frameEls.last.disabled = frameEls.next.disabled = k === n - 1;
+  }
+  function goFrame(k) {
+    if (!state.frames) return;
+    k = Math.max(0, Math.min(state.frames.length - 1, k));
+    if (k === state.frameIdx) return;
+    const edited = state.dirty || state.applied !== state.original;
+    if (edited && !confirm(t('confirm.frame'))) { syncFrameBar(); return; }
+    const f = state.frames[k];
+    showContent(f.content, f.symbols, xyzSource(k, state.frames.length), k, true);
+  }
+  frameEls.select.addEventListener('change', () => goFrame(parseInt(frameEls.select.value, 10)));
+  frameEls.first.addEventListener('click', () => goFrame(0));
+  frameEls.prev.addEventListener('click', () => goFrame(state.frameIdx - 1));
+  frameEls.next.addEventListener('click', () => goFrame(state.frameIdx + 1));
+  frameEls.last.addEventListener('click', () => goFrame(state.frames ? state.frames.length - 1 : 0));
+
+  // ---------- 3D表示の高さ調整 ----------
+  const panes = $('panes'), grip = $('viewer-grip');
+  const MIN_H = 200;
+  function setPaneHeight(px) {
+    if (px === null) panes.style.removeProperty('--pane-h');
+    else panes.style.setProperty('--pane-h', Math.round(Math.max(MIN_H, px)) + 'px');
+  }
+  try {
+    const saved = parseInt(localStorage.getItem('g2x-pane-h'), 10);
+    if (saved >= MIN_H) setPaneHeight(saved);
+  } catch (e) { /* 無視 */ }
+  function resetPaneHeight() {
+    setPaneHeight(null);
+    try { localStorage.removeItem('g2x-pane-h'); } catch (e) { /* 無視 */ }
+  }
+  let lastGripDown = 0;
+  grip.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const now = Date.now();
+    if (now - lastGripDown < 350) { lastGripDown = 0; resetPaneHeight(); return; }   // ダブルクリック
+    lastGripDown = now;
+    const startY = e.clientY, startH = els.viewer.getBoundingClientRect().height;
+    let moved = false;
+    grip.classList.add('dragging');
+    const move = (ev) => { moved = true; setPaneHeight(startH + ev.clientY - startY); };
+    const up = () => {
+      grip.classList.remove('dragging');
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      if (moved) {
+        lastGripDown = 0;
+        try { localStorage.setItem('g2x-pane-h', String(Math.round(els.viewer.getBoundingClientRect().height))); } catch (err) { /* 無視 */ }
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  });
+  // 枠の大きさが変わったら（画面幅・高さ調整とも）3Dの描画サイズを合わせる
+  if (window.ResizeObserver) {
+    let queued = false;
+    new ResizeObserver(() => {
+      if (queued || !state.viewer) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; state.viewer.resize(); state.viewer.render(); });
+    }).observe(els.viewer);
   }
 
   els_ghost.addEventListener('change', () => {
@@ -1380,7 +1533,7 @@ function buildGjfFromXyz(xyzText) {
     showError(state.errorMsg);
     showWarnings(state.warnings);
     showEditorMsg(state.editorMsg);
-    if (state.lastFile && !els.result.classList.contains('hidden')) renderMeta();
+    if (state.lastFile && !els.result.classList.contains('hidden')) { renderMeta(); syncFrameBar(); }
   }
   $('btn-lang').addEventListener('click', () => {
     const next = LANG === 'ja' ? 'en' : 'ja';
